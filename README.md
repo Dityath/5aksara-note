@@ -1,0 +1,37 @@
+# 5aksara-note
+
+Research notes from a project to build one small OCR model for five Indonesian scripts:
+Sundanese, Javanese, Balinese, Lontara, and Batak.
+
+| Day | Date | Topic | Main result | Report |
+|---|---|---|---|---|
+| 1 | 28 Dec 2026 | Sundanese text-line baseline | 3.93% CER on 432 real scanned lines | [PDF](day-01/report.pdf) · [LaTeX](day-01/report.tex) |
+
+These are working notes, not peer-reviewed papers. Please read the limitations section of each report
+before citing a number.
+
+## Build
+
+Install [Tectonic](https://tectonic-typesetting.github.io), then run:
+
+```bash
+cd day-01
+tectonic report.tex
+```
+
+## Contents
+
+- `day-01/data/`: aggregate results used in the report (training curves, per-page scores, summary)
+- `day-01/figures/`: synthetic text lines generated for this project
+- `fonts/`: Noto Sans Sundanese, under the [SIL Open Font License](fonts/OFL.txt)
+
+Images and transcriptions from [NusaAksara](https://huggingface.co/datasets/NusaAksara/NusaAksara) are not
+included because the dataset has a non-commercial licence.
+
+## License
+
+© 2026 Ditya Athallah. The report, figures, and aggregate results are licensed under
+[CC BY 4.0](LICENSE): you may share and adapt them if you give credit.
+
+The font in `fonts/` is not covered by this license. It remains under the
+[SIL Open Font License](fonts/OFL.txt).

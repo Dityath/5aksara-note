@@ -1,0 +1,368 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue!50!black]{hyperref}
+
+\newfontfamily\sundafont[Path=../fonts/,Script=Sundanese]{NotoSansSundanese.ttf}
+\newcommand{\su}[1]{{\sundafont #1}}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Toward a Compact OCR Model\\for Five Indonesian Scripts}\\[4pt]
+\large Day 1 Technical Note: A Sundanese Text-Line Baseline}
+\author{Ditya Athallah\\\small Independent project}
+\date{28 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This note documents the first training run of a project that aims to build one small optical character
+recognition (OCR) model for five Indonesian scripts: Sundanese, Javanese, Balinese, Lontara, and Batak.
+Day~1 covers Sundanese only. A 5.12-million-parameter SVTRv2-T recogniser was trained on 200,000 synthetic
+text lines and then fine-tuned with 242 labelled lines from scanned documents. On 432 held-out scanned
+lines, fine-tuning reduced the character error rate (CER) from 5.38\% to 3.93\% (95\% interval
+2.66--5.05\%), and 63.4\% of lines were transcribed without error. The complete run took less than five
+hours on one consumer GPU. The main limitations are the small, single-source test set, a data split that
+separates pages but not books, and inconsistent punctuation in the reference labels.
+\end{abstract}
+
+\section{Introduction}
+
+Several Indonesian scripts are encoded in Unicode but remain poorly supported by OCR systems. In the
+NusaAksara benchmark, the evaluated general-purpose vision-language models and a PP-OCRv3 model all had a
+CER above 100\% on Sundanese~\citep{adilazuarda2025nusaaksara}. Labelled scans are scarce, whereas fonts
+and digital text are easier to obtain, which makes synthetic training data a natural starting point.
+
+The long-term goal is a single model, small enough for a phone or CPU, that reads a printed line in any of
+the five scripts without being told which script it contains. Day~1 addresses three narrower questions:
+
+\begin{enumerate}
+  \item Can a small recogniser learn printed Sundanese from synthetic lines alone?
+  \item How much does a small set of real labelled lines improve it?
+  \item Which errors should guide the next iteration?
+\end{enumerate}
+
+\section{Data}
+
+\subsection{Synthetic lines}
+
+Text was drawn from 85,681 paragraphs of Sundanese Wikipedia and converted from Latin to Sundanese script
+with hand-written orthographic rules. To discourage the model from guessing words instead of reading shapes,
+16\% of samples were isolated groups of one to three syllables and 14\% were sequences of random syllables;
+the remaining 70\% were Wikipedia excerpts.
+
+Lines were rendered with three font families: Noto Sans Sundanese, Sunda Pasangan, and Sunda Arulin.
+Distortions included slant, stroke thickening and thinning, variable spacing, fragments of neighbouring
+lines, reduced resolution, blur, noise, binarisation, uneven illumination, and JPEG compression
+(Figure~\ref{fig:synthetic}). Images were scaled to a height of 48 pixels.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/synthetic-samples.png}
+  \caption{Randomly selected lines from the synthetic validation set (widths of 300--620 pixels only).
+  Some samples are deliberately severely degraded.}
+  \label{fig:synthetic}
+\end{figure}
+
+\subsection{Real lines}
+
+Real data came from the Sundanese portion of NusaAksara, which contains 823 labelled lines sampled from seven
+books~\citep{adilazuarda2025nusaaksara}. Two lines containing square brackets, which are outside the
+model's character set, were removed. The remaining 821 lines were divided by page (Table~\ref{tab:data}), so
+no page appears in more than one split.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Datasets used on Day 1.}
+  \label{tab:data}
+  \begin{tabular}{llrrr}
+    \toprule
+    Dataset & Use & Pages & Lines & Characters \\
+    \midrule
+    Synthetic, large & Baseline training & -- & 200,000 & 4,145,361 \\
+    Synthetic, small & Fine-tuning & -- & 20,000 & 411,494 \\
+    Synthetic, validation & Monitoring & -- & 2,000 & 41,187 \\
+    \midrule
+    NusaAksara, tuning & Fine-tuning & 14 & 242 & 4,885 \\
+    NusaAksara, validation & Checkpoint selection & 7 & 147 & 2,212 \\
+    NusaAksara, test & Final evaluation & 22 & 432 & 9,181 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Method}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=1.25cm, text width=2.95cm},
+      arr/.style={-{Stealth}, thick}, node distance=0.6cm]
+    \node[box] (syn) {200,000\\synthetic lines};
+    \node[box, right=of syn] (base) {Baseline\\12 epochs};
+    \node[box, right=of base] (ft) {Fine-tuning\\10 epochs};
+    \node[box, right=of ft] (test) {Test\\432 real lines};
+    \node[box, below=0.65cm of base] (pre) {Public SVTRv2-T\\weights};
+    \node[box, below=0.65cm of ft] (real) {20,000 synthetic\\+ 242 real ($\times$20)};
+    \draw[arr] (syn) -- (base);
+    \draw[arr] (base) -- (ft);
+    \draw[arr] (ft) -- (test);
+    \draw[arr] (pre) -- (base);
+    \draw[arr] (real) -- (ft);
+  \end{tikzpicture}
+  \caption{Training pipeline. The best checkpoint of each stage was selected on the real validation lines.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Model}
+
+The recogniser is SVTRv2-T~\citep{du2025svtrv2}, initialised from the weights released with OpenOCR. It is
+trained with connectionist temporal classification (CTC)~\citep{graves2006ctc} and decoded greedily, without
+a language model or dictionary. The output layer was replaced to cover 77 classes: the 64 code points of the
+Unicode Sundanese block, 12 space and punctuation characters, and the CTC blank. All other weights (178 of
+180 tensors) were loaded from the released checkpoint.
+
+\subsection{Training}
+
+Training had two stages (Figure~\ref{fig:pipeline} and Table~\ref{tab:config}). Both used
+AdamW~\citep{loshchilov2019adamw}, a linear warm-up followed by cosine decay, bfloat16 mixed precision, and
+light online augmentation. During fine-tuning, each real line was repeated 20 times per epoch and mixed with
+synthetic lines to limit forgetting.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Training configuration.}
+  \label{tab:config}
+  \begin{tabular}{lrr}
+    \toprule
+    Setting & Baseline & Fine-tuning \\
+    \midrule
+    Images per epoch & 200,000 & 24,840 \\
+    Epochs & 12 & 10 \\
+    Optimiser steps & 27,408 & 2,970 \\
+    Peak learning rate & $4\times10^{-4}$ & $1\times10^{-4}$ \\
+    Weight decay & 0.05 & 0.05 \\
+    Warm-up share of steps & 7.5\% & 7.5\% \\
+    Gradient-norm limit & 5.0 & 5.0 \\
+    Maximum total image width per batch & 36,000 px & 36,000 px \\
+    Selected epoch & 11 & 2 \\
+    Duration & 255 min & 30 min \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The run used one NVIDIA RTX 3060 (12~GB) with PyTorch 2.14.1 and CUDA 12.6. The GPU reached
+93\,$^{\circ}$C early in the baseline stage, so training was briefly and repeatedly paused to hold it near
+83\,$^{\circ}$C. This lowered throughput but did not alter the optimisation procedure.
+
+\subsection{Evaluation}
+
+The primary metric is micro-averaged CER,
+\begin{equation}
+  \mathrm{CER} = 100 \times \frac{\sum_i d(\hat{y}_i, y_i)}{\sum_i |y_i|},
+\end{equation}
+where $d$ is the Levenshtein distance between the prediction $\hat{y}_i$ and the reference $y_i$, counted in
+Unicode code points. Line accuracy is the share of lines with no error. Because lines from the same page are
+correlated, 95\% intervals were computed with a percentile bootstrap that resamples pages rather than lines.
+The test set was not used for training or checkpoint selection.
+
+\section{Results}
+
+\subsection{Overall performance}
+
+Table~\ref{tab:results} gives the main results. Fine-tuning reduced the number of test errors from 494 to
+361, a relative reduction of 27\%. The paired CER difference was 1.45 percentage points (95\% interval
+0.67--2.26). CER improved on 17 of the 22 test pages, was unchanged on two, and worsened on three.
+Performance on synthetic lines changed little.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Recognition results. The test rows are the headline result.}
+  \label{tab:results}
+  \begin{tabular}{llrrcr}
+    \toprule
+    Dataset & Model & Lines & CER (\%) & 95\% interval & Line acc. (\%) \\
+    \midrule
+    Synthetic validation & Baseline & 2,000 & 0.70 & -- & 94.9 \\
+     & Fine-tuned & 2,000 & 0.74 & -- & 94.6 \\
+    \midrule
+    Real validation & Baseline & 147 & 3.71 & 1.81--4.93 & 69.4 \\
+     & Fine-tuned & 147 & 2.12 & 1.48--3.92 & 76.2 \\
+    \midrule
+    \textbf{Real test} & Baseline & 432 & 5.38 & 4.32--6.49 & 51.2 \\
+     & \textbf{Fine-tuned} & 432 & \textbf{3.93} & 2.66--5.05 & \textbf{63.4} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:curves} shows that CER on synthetic validation lines fell steadily during baseline training,
+while CER on real lines fluctuated after the third epoch. This gap suggests that the variety of the training
+data, rather than training length, was the main constraint. Fine-tuning reached its best validation CER at
+the second epoch and did not improve on it afterwards.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[name=a, width=0.5\linewidth, height=5.6cm, title={Baseline}, xlabel={Epoch}, ylabel={CER (\%)},
+        ymin=0, ymax=8, xtick={2,4,...,12}, grid=major, grid style={gray!25},
+        legend style={font=\footnotesize, at={(1.08,-0.32)}, anchor=north, legend columns=2, draw=none}]
+      \addplot[blue!70!black, thick, mark=*, mark size=1.5pt] table[col sep=comma, x=epoch, y=real_val_cer]{data/training_baseline.csv};
+      \addplot[orange!90!black, thick, mark=square*, mark size=1.5pt] table[col sep=comma, x=epoch, y=synthetic_cer]{data/training_baseline.csv};
+      \legend{Real validation, Synthetic validation}
+    \end{axis}
+    \begin{axis}[at={(a.south east)}, xshift=1.1cm, width=0.5\linewidth, height=5.6cm, title={Fine-tuning}, xlabel={Epoch},
+        ymin=0, ymax=8, xtick={2,4,...,10}, grid=major, grid style={gray!25}]
+      \addplot[blue!70!black, thick, mark=*, mark size=1.5pt] table[col sep=comma, x=epoch, y=real_val_cer]{data/training_finetune.csv};
+      \addplot[orange!90!black, thick, mark=square*, mark size=1.5pt] table[col sep=comma, x=epoch, y=synthetic_cer]{data/training_finetune.csv};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Validation CER after each epoch.}
+  \label{fig:curves}
+\end{figure}
+
+\subsection{Results by line length and page}
+
+Longer lines were harder (Table~\ref{tab:length}). Part of the fall in line accuracy is expected, since a
+longer line offers more opportunities for at least one error, but CER also rose with length.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Fine-tuned model on the real test set, by reference length.}
+  \label{tab:length}
+  \begin{tabular}{lrrr}
+    \toprule
+    Characters in reference & Lines & CER (\%) & Line accuracy (\%) \\
+    \midrule
+    1--3 & 84 & 0.68 & 98.8 \\
+    4--15 & 137 & 2.84 & 86.1 \\
+    16--40 & 127 & 3.52 & 46.5 \\
+    More than 40 & 84 & 4.59 & 16.7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Errors were unevenly distributed across pages (Figure~\ref{fig:pages}). The four pages with the highest CER
+(36, 47, 21, and 35) ranged from 6.92\% to 8.69\%; the other 18 pages had a combined CER of 2.84\%. Page 36
+contains slanted lines and a different form of some vowel signs, and page 47 uses very thin strokes.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, bar width=3.6pt, width=\linewidth, height=5.6cm, ymin=0, ymax=13, ytick={0,2,...,12},
+        xlabel={Test page (NusaAksara page number)}, ylabel={CER (\%)}, enlarge x limits=0.03,
+        xtick=data, table/col sep=comma, xticklabels from table={data/test_per_page.csv}{page},
+        x tick label style={font=\footnotesize}, ymajorgrids, grid style={gray!25},
+        legend style={font=\footnotesize, legend columns=2}, area legend]
+      \addplot[fill=gray!45, draw=none] table[x expr=\coordindex, y=cer_baseline]{data/test_per_page.csv};
+      \addplot[fill=blue!65!black, draw=none] table[x expr=\coordindex, y=cer_finetuned]{data/test_per_page.csv};
+      \legend{Baseline, Fine-tuned}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Test CER by page, ordered by the fine-tuned model's CER.}
+  \label{fig:pages}
+\end{figure}
+
+\subsection{Error analysis}
+\label{sec:errors}
+
+The analyses in this subsection were made after the test results were known and are exploratory.
+Table~\ref{tab:errors} lists the most frequent confusions.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Most frequent errors of the fine-tuned model on the test set. Counts come from automatic
+  character alignment and are approximate for badly misread lines.}
+  \label{tab:errors}
+  \begin{tabular}{llr}
+    \toprule
+    Reference & Prediction & Count \\
+    \midrule
+    Full stop & (missing) & 42 \\
+    \su{◌ᮩ} \emph{paneuleung} (vowel \emph{eu}) & \su{◌ᮀ} \emph{panyecek} (final \emph{-ng}) & 29 \\
+    \su{ᮃ} (independent \emph{a}) & \su{ᮉ} (independent \emph{eu}) & 15 \\
+    (none) & \su{◌ᮀ} \emph{panyecek} (final \emph{-ng}) & 14 \\
+    \su{◌ᮩ} \emph{paneuleung} (vowel \emph{eu}) & (missing) & 9 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Punctuation.} Full stops visible in the scans are often absent from the reference labels, so the
+model received contradictory examples. Ignoring punctuation, the test CER was 3.25\% (baseline: 4.51\%) and
+line accuracy was 70.6\%.
+
+\paragraph{Incomplete labels.} In at least two test lines, the image contains text that is missing from the
+reference. Excluding these lines gave a CER of 3.74\%. The headline result remains 3.93\%, on all lines.
+
+\paragraph{Similar signs.} The most common confusion between visible characters was \emph{paneuleung} read as
+\emph{panyecek}. Both are small marks above the base letter, and their shapes vary between typefaces.
+
+\section{Related Work}
+
+The closest open project found is \texttt{aksara-ocr}~\citep{ziii08aksaraocr}, which provides separate
+Javanese and Sundanese recognisers. Its authors report 95.9\% of characters correct on all 823 Sundanese
+NusaAksara lines, equivalent to a CER of about 4.1\%. That figure is not directly comparable with the present
+result: it covers a different set of lines, and NusaAksara was used there only for evaluation, whereas 242 of
+its lines were used here for fine-tuning. A comparison on identical lines has not yet been made.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Books may be shared across splits.} The split separates pages, not books. With only seven
+  source books, the tuning and test pages probably share typefaces and scanning conditions, so the result
+  may overestimate performance on unseen books.
+  \item \textbf{Small, single-source test set.} The test set covers 22 pages from one dataset. Photographs,
+  signs, and handwriting were not evaluated.
+  \item \textbf{Some prior exposure to the real data.} The transliteration rules were checked against
+  NusaAksara labels before the split was made. The test set was not used to train or select the model, but
+  the rules were not developed fully independently of it.
+  \item \textbf{The test set has now been inspected.} Improvements motivated by Section~\ref{sec:errors}
+  should be confirmed on new data.
+  \item \textbf{Single run.} One random seed was used, so variation between runs is unknown.
+  \item \textbf{No expert review.} The label problems described above were identified by AI-assisted visual
+  inspection and have not been verified by a reader of Sundanese script.
+  \item \textbf{Line recognition only.} The model expects a cropped line; page layout and line detection are
+  outside its scope.
+\end{itemize}
+
+\section{Conclusion and Next Steps}
+
+A small recogniser trained mainly on synthetic data can read printed Sundanese lines with a CER of about 4\%
+on this test set, and a few hundred real lines produce a clear improvement. The next steps are to:
+
+\begin{enumerate}
+  \item evaluate \texttt{aksara-ocr} on the same 432 lines;
+  \item retrain with ten Sundanese font families instead of three and measure the effect on real scans;
+  \item collect a new test set from unseen books, checked by a reader of the script;
+  \item build text rules and generators for Javanese, Balinese, Lontara, and Batak; and
+  \item train and evaluate a single model for all five scripts.
+\end{enumerate}
+
+\section*{Data and Reproducibility}
+
+This repository contains the report source, the aggregate results behind the figures and tables, and the font needed to
+compile it. NusaAksara is released under a non-commercial licence; its images and transcriptions are
+not redistributed here. Training code and model weights are not yet public.
+
+\section*{Use of AI Assistance}
+
+This work was AI-assisted. Claude (Anthropic) wrote the code, ran the experiments, analysed the results, and
+drafted this note under the author's direction. The author reviewed the results and cross-checked them with a
+second AI system, Google Gemini, which reached the same conclusions. Agreement between AI systems does not
+replace expert review: the results still need to be checked by a reader of Sundanese script.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

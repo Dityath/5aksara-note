@@ -1,0 +1,62 @@
+{
+ "baseline/synth_sunda_val": {
+  "lines": 2000,
+  "characters": 41187,
+  "errors": 287,
+  "cer": 0.697,
+  "exact": 94.85,
+  "cer_ci95": null
+ },
+ "baseline/real_sunda_val": {
+  "lines": 147,
+  "characters": 2212,
+  "errors": 82,
+  "cer": 3.707,
+  "exact": 69.39,
+  "cer_ci95": [
+   1.81,
+   4.93
+  ]
+ },
+ "baseline/real_sunda_test": {
+  "lines": 432,
+  "characters": 9181,
+  "errors": 494,
+  "cer": 5.381,
+  "exact": 51.16,
+  "cer_ci95": [
+   4.32,
+   6.49
+  ]
+ },
+ "finetune/synth_sunda_val": {
+  "lines": 2000,
+  "characters": 41187,
+  "errors": 306,
+  "cer": 0.743,
+  "exact": 94.55,
+  "cer_ci95": null
+ },
+ "finetune/real_sunda_val": {
+  "lines": 147,
+  "characters": 2212,
+  "errors": 47,
+  "cer": 2.125,
+  "exact": 76.19,
+  "cer_ci95": [
+   1.48,
+   3.92
+  ]
+ },
+ "finetune/real_sunda_test": {
+  "lines": 432,
+  "characters": 9181,
+  "errors": 361,
+  "cer": 3.932,
+  "exact": 63.43,
+  "cer_ci95": [
+   2.66,
+   5.05
+  ]
+ }
+}
