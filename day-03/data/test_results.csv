@@ -1,0 +1,6 @@
+script,pages,lines,raw_errors,raw_characters,raw_cer,normalised_errors,normalised_characters,normalised_cer,ci95_low,ci95_high,exact_lines_percent
+Sundanese,22,432,225,9181,2.45,225,9181,2.45,1.66,3.04,71.8
+Javanese,55,400,626,11564,5.41,604,11564,5.22,4.1,6.23,40.2
+Balinese,9,221,139,10995,1.26,139,10995,1.26,0.95,1.61,67.9
+Lontara,14,191,239,5142,4.65,239,5142,4.65,3.89,5.43,38.2
+Batak,11,422,308,2116,14.56,218,2095,10.41,5.8,14.59,77.0

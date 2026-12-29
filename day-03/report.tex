@@ -1,0 +1,253 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue!50!black]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Toward a Compact OCR Model\\for Five Indonesian Scripts}\\[4pt]
+\large Day 3 Technical Note: Joint Training, Fine-Tuning, and First Test Results}
+\author{Ditya Athallah\\\small Independent project}
+\date{30 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Day~3 reports the first accuracy results for one model that reads Sundanese, Javanese, Balinese, Lontara, and
+Batak text lines without being told the script. Training on one million synthetic lines gave a mean character
+error rate (CER) of 8.51\% on real validation lines. Fine-tuning with 970 real lines lowered it to 4.61\%. An
+error analysis then found inconsistent labels, a fault in the image augmentation, and Lontara vowel dots cut off
+by tight line crops. After these were addressed, the selected model was evaluated once on 1,666 held-out
+lines. \textbf{Its mean test CER was 5.67\% against the original labels and 4.80\% under a normalised scoring
+rule.} Balinese (1.26\%), Sundanese (2.45\%), Lontara (4.65\%), and Javanese (5.22\%) were below the project's
+10\% target. Batak was not (10.41\% normalised, 14.56\% raw). On the same Sundanese test lines, the joint model
+improved on the Sundanese-only model of Day~1 (3.93\%).
+\end{abstract}
+
+\section{Introduction}
+
+Day~1 produced a Sundanese baseline, and Day~2 prepared data for five scripts and started joint training. Day~3
+asks four questions:
+
+\begin{enumerate}
+  \item How accurate is a joint model trained only on synthetic lines?
+  \item How much does a small set of real lines improve it?
+  \item What causes the remaining errors?
+  \item How well does the selected model perform on lines never used for training or selection?
+\end{enumerate}
+
+The architecture, data split, and joint-training configuration are those of Day~2: SVTRv2-T~\citep{du2025svtrv2}
+with a CTC output~\citep{graves2006ctc}, 5.19 million parameters, and real lines from
+NusaAksara~\citep{adilazuarda2025nusaaksara} divided by page into 970 tuning, 607 validation, and 1,666 test
+lines. CER is total edit distance divided by total label length within a script. Means give each script equal
+weight.
+
+\section{Joint Training on Synthetic Lines}
+
+The 10-epoch run finished in two Kaggle sessions, about 12 hours in total. Table~\ref{tab:stages} and
+Figure~\ref{fig:joint} show the validation results. The mean was lowest after epoch~6 and did not improve
+afterwards, although CER on synthetic validation lines kept falling for most scripts. Batak showed the largest
+gap between synthetic and real lines: at the end of training its CER was 0.08\% on synthetic lines and 22.67\%
+on real ones.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.78\linewidth, height=6.4cm, xlabel={Epoch}, ylabel={Real validation CER (\%)},
+        ymin=0, ymax=30, xtick={1,...,10}, grid=major, grid style={gray!25},
+        legend style={font=\footnotesize, draw=none, at={(1.02,0.5)}, anchor=west}]
+      \addplot[red!75!black, thick, mark=diamond*] table[col sep=comma, x=epoch, y=batak]{data/joint_validation.csv};
+      \addplot[orange!90!black, thick, mark=square*, mark size=1.6pt] table[col sep=comma, x=epoch, y=jawa]{data/joint_validation.csv};
+      \addplot[green!50!black, thick, mark=triangle*] table[col sep=comma, x=epoch, y=lontara]{data/joint_validation.csv};
+      \addplot[violet, thick, mark=pentagon*] table[col sep=comma, x=epoch, y=bali]{data/joint_validation.csv};
+      \addplot[blue!70!black, thick, mark=*, mark size=1.6pt] table[col sep=comma, x=epoch, y=sunda]{data/joint_validation.csv};
+      \addplot[black, very thick, dashed] table[col sep=comma, x=epoch, y=mean]{data/joint_validation.csv};
+      \legend{Batak, Javanese, Lontara, Balinese, Sundanese, Mean}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Joint training on synthetic lines only: CER on real validation lines, original labels.}
+  \label{fig:joint}
+\end{figure}
+
+\section{Fine-Tuning with Real Lines}
+
+The epoch-6 model was fine-tuned for 10 epochs at a peak learning rate of $1\times10^{-4}$. Each epoch combined
+20,000 synthetic lines per script with the 970 real tuning lines repeated 20 times, or 119,400 images. One run
+took about 42 minutes on an RTX~5070.
+
+Mean validation CER fell to 4.93\% after one epoch and 4.61\% after ten. Every script improved
+(Table~\ref{tab:stages}). Batak gained most: the letter \emph{da}, whose shape in the scans differs from all seven
+Batak fonts used for rendering, went from 9 to 35 correct out of 35 validation occurrences.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Validation CER (\%) before and after the first fine-tuning run, original labels.}
+  \label{tab:stages}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Model & Sundanese & Javanese & Balinese & Lontara & Batak & Mean \\
+    \midrule
+    Synthetic only, epoch 6 & 2.08 & 7.98 & 2.30 & 7.39 & 22.79 & 8.51 \\
+    Fine-tuned, epoch 1 & 1.81 & 5.13 & 1.00 & 6.03 & 10.71 & 4.93 \\
+    Fine-tuned, epoch 10 (v1) & 1.58 & 4.82 & 1.06 & 5.88 & 9.71 & 4.61 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Error Analysis on Validation Lines}
+\label{sec:errors}
+
+\paragraph{Batak labels.} Of the 78 remaining Batak errors, 36 involved spaces. Of the 32 spaces in the labels, 31 come
+from a single page, while wider gaps on other pages carry no space. Another 13 errors came from labels that store
+the vowel of a closed syllable in its drawn position rather than in Unicode order. The dataset's own Latin
+transliterations support the model's order in the cases checked. Only 29 errors were misread characters.
+
+\paragraph{Javanese labels.} One letter pair, \emph{dda} (U+A99D) and \emph{da mahaprana} (U+A9A3), accounted for
+20 of 184 errors. The labels write the same word with either letter, even on the same page.
+
+\paragraph{Lontara crops.} The vowels \emph{i} and \emph{u} are small dots above or below a letter. Tight line crops
+often cut them off, and slanted lines brought in parts of neighbouring lines.
+
+\paragraph{Augmentation fault.} When a training image was enlarged at random, up to 5\% of its right end could be
+cut off while the label stayed complete. This affected every earlier run, including Day~1.
+
+\subsection{Changes}
+
+\begin{enumerate}
+  \item \textbf{Labels.} One deterministic rule per script fixes the Batak vowel order and maps U+A9A3 to U+A99D in
+  Javanese. It was applied to all three splits; the test labels were converted without being inspected.
+  \item \textbf{Scoring.} CER is reported in two ways. \emph{Raw} CER uses the original NusaAksara labels.
+  \emph{Normalised} CER applies the label rules to both label and prediction and ignores spaces in Batak.
+  \item \textbf{Augmentation.} The cut line ends were fixed, and specks, neighbouring-line fragments, thin strokes, and
+  looser crops were added.
+  \item \textbf{Lontara crops.} Lines were cut again from the page images, straightened, and cleaned of ink belonging
+  to neighbouring lines.
+\end{enumerate}
+
+\subsection{Results}
+
+All fine-tuned versions start from the same epoch-6 model. Version v2 adds changes 1 and 3; v3 also trains on the
+new Lontara crops. Table~\ref{tab:versions} separates the effect of scoring from the effect of the model: v1
+moves from 4.61\% to 3.31\% through scoring alone.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Validation CER (\%) with normalised scoring. The last column gives the raw mean.}
+  \label{tab:versions}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    Model & Sund. & Jav. & Bal. & Lontara & Batak & Mean & Raw mean \\
+    \midrule
+    v1 & 1.58 & 4.24 & 1.06 & 5.88 & 3.76 & 3.31 & 4.61 \\
+    v2 & 1.54 & 3.95 & 0.86 & 6.08 & 3.37 & 3.16 & 4.42 \\
+    v2, new Lontara crops & 1.54 & 3.95 & 0.86 & 5.15 & 3.37 & \textbf{2.97} & 4.24 \\
+    v3, new Lontara crops & 1.58 & 3.74 & 1.03 & 5.20 & 3.37 & 2.99 & 4.21 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The new crops lowered Lontara CER from 6.08\% to 5.15\% without retraining. Training on them brought no further
+gain: v2 and v3 made 342 and 341 errors in total. On the other four scripts, looser crops gave no consistent gain
+and were not used. Version v2 with the new Lontara crops was selected because v3 did not beat it under the
+criterion set beforehand.
+
+\section{Test Results}
+
+The model, crops, and both scoring rules were fixed before the test lines were scored. They were scored once.
+Table~\ref{tab:test} gives the results.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Test results of the selected model. Intervals are 95\% bootstrap intervals for normalised CER, obtained by
+  resampling pages. ``Exact'' is the share of lines without any error under normalised scoring.}
+  \label{tab:test}
+  \begin{tabular}{lrrrrcr}
+    \toprule
+    Script & Pages & Lines & Raw CER & Norm.\ CER & 95\% interval & Exact \\
+    \midrule
+    Balinese & 9 & 221 & 1.26 & 1.26 & 0.95--1.61 & 67.9\% \\
+    Sundanese & 22 & 432 & 2.45 & 2.45 & 1.66--3.04 & 71.8\% \\
+    Lontara & 14 & 191 & 4.65 & 4.65 & 3.89--5.43 & 38.2\% \\
+    Javanese & 55 & 400 & 5.41 & 5.22 & 4.10--6.23 & 40.2\% \\
+    Batak & 11 & 422 & 14.56 & 10.41 & 5.80--14.59 & 77.0\% \\
+    \midrule
+    Mean / total & 111 & 1,666 & 5.67 & 4.80 & -- & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Validation was optimistic.} The normalised mean rose from 2.97\% on validation lines to 4.80\% on test
+lines. Batak accounts for most of the difference (3.37\% to 10.41\%). Lontara was the only script with a lower
+test CER.
+
+\paragraph{Comparison with Day 1.} On the same 432 Sundanese lines, errors fell from 361 to 225 of 9,181 characters.
+The paired difference is $-1.48$ percentage points (95\% page-bootstrap interval $-2.48$ to $-0.59$). The joint
+model also had more training data and fonts, so this does not isolate the effect of combining scripts.
+
+\subsection{Exploratory analysis of one Batak page}
+
+This analysis was made after the test scores were known and does not change them. One page of 23 lines contained 114
+of the 218 normalised Batak errors. It has about 27 characters per line, against 1--14 on the other Batak test
+pages. Its lines are closely spaced and slanted, so a single crop can cover about two of them. Applying the Lontara cropping
+method to this page lowered its errors from 113 to 76 without retraining.\footnote{The page was rescored
+separately. Different batching changed one character, hence 113 rather than 114.} About 10 more errors came from
+labels that write final \emph{-h} with a different sign from the one printed. This page can no longer
+serve as unseen test data.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Scoring was refined after seeing validation errors.} Normalised CER is therefore more favourable by
+  design. Raw CER is reported beside it for this reason.
+  \item \textbf{Repeated use of validation data.} It guided checkpoints, label rules, crops, and the choice of model.
+  \item \textbf{Line positions are given.} Lines come from annotated boxes, and the Lontara crops also use the boxes of
+  neighbouring lines. A complete system would need its own line detector, and its accuracy may be lower.
+  \item \textbf{Few test pages.} Balinese has nine and Batak eleven, and a single page dominates the Batak result.
+  \item \textbf{Pages, not books, are separated.} Pages in different splits may share a book and typeface.
+  \item \textbf{Single runs.} Each version was trained once, so small differences between versions may be due to chance.
+  \item \textbf{No expert review.} Label problems were identified from transliterations and AI-assisted inspection,
+  not by readers of the scripts.
+\end{itemize}
+
+\section{Next Steps}
+
+Repeated fine-tuning on the same 970 lines appears to have reached its limit. The priorities are more real lines and
+better line extraction.
+
+\begin{enumerate}
+  \item \textbf{Javanese:} assess 48,501 public-domain training lines with volunteer transcriptions released by
+  \texttt{aksara-ocr}~\citep{ziii08aksaraocr}, after checking for overlap with the evaluation data.
+  \item \textbf{Lontara and Batak:} prepare lines from printed 19th-century Bibles in
+  Buginese~\citep{biblebugis1888}, Makassarese~\citep{biblemakassar1875}, and Toba Batak~\citep{nommensen1878}.
+  They have no transcriptions in the original script, so drafts must be corrected by readers.
+  \item Reserve new test pages from these sources before any of them are used for training.
+  \item Build a line extractor that handles slanted and closely spaced lines.
+  \item Convert the recognised text to Latin script as a separate step.
+\end{enumerate}
+
+\section*{Data and Reproducibility}
+
+This repository contains the report source and the aggregate numbers behind the figures and tables. NusaAksara is
+released under a non-commercial licence; its images and transcriptions are not redistributed here. Training code
+and model weights are not yet public.
+
+\section*{Use of AI Assistance}
+
+This work was AI-assisted. Claude (Anthropic) wrote the code, prepared the data, ran the experiments, and drafted
+this note under the author's direction. The results still need to be checked by readers of the five scripts.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

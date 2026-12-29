@@ -1,0 +1,9 @@
+model,scoring,sunda,jawa,bali,lontara,batak,mean
+v1 original crops,raw,1.58,4.82,1.06,5.88,9.71,4.61
+v1 original crops,normalised,1.58,4.24,1.06,5.88,3.76,3.31
+v2 original crops,raw,1.54,4.16,0.86,6.08,9.46,4.42
+v2 original crops,normalised,1.54,3.95,0.86,6.08,3.37,3.16
+v2 Lontara recropped,raw,1.54,4.16,0.86,5.15,9.46,4.24
+v2 Lontara recropped,normalised,1.54,3.95,0.86,5.15,3.37,2.97
+v3 Lontara recropped,raw,1.58,4.01,1.03,5.2,9.22,4.21
+v3 Lontara recropped,normalised,1.58,3.74,1.03,5.2,3.37,2.99
