@@ -1,0 +1,6 @@
+script,tune_pages,tune_lines,tune_chars,val_pages,val_lines,val_chars,test_pages,test_lines,test_chars
+sunda,14,242,4885,7,147,2212,22,432,9181
+jawa,24,240,6850,13,162,3820,55,400,11564
+bali,6,137,8123,3,86,2913,9,221,10995
+lontara,8,117,3060,6,74,2057,14,191,5142
+batak,8,234,1969,4,138,803,11,422,2116

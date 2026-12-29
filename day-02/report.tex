@@ -1,0 +1,286 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue!50!black]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Toward a Compact OCR Model\\for Five Indonesian Scripts}\\[4pt]
+\large Day 2 Technical Note: Five-Script Data and the Start of Joint Training}
+\author{Ditya Athallah\\\small Independent project}
+\date{29 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Day~1 produced a Sundanese baseline. Day~2 extends the data to all five target scripts and starts training one
+joint model. The new synthetic set contains one million text lines, 200,000 for each of Sundanese, Javanese,
+Balinese, Lontara, and Batak, rendered with 55 script--font combinations. Real NusaAksara lines were cleaned and split by page
+for every script. A check before training found real evaluation lines inside the Javanese and Batak text
+sources; the affected paragraphs were excluded and the data were rendered again. In a short speed test, two free
+Kaggle T4 GPUs processed 201 images per second, close to the RTX 3060 used on Day~1. Joint training for 10
+epochs started on Kaggle on the morning of 29 December. \textbf{It had not finished when this note was written,
+so no five-script accuracy is reported.}
+\end{abstract}
+
+\section{Introduction}
+
+The project aims to build one small optical character recognition (OCR) model that reads a printed line in any
+of five Indonesian scripts without being told which script it contains. Day~1 trained a Sundanese-only model
+that reached a character error rate (CER) of 3.93\% on 432 real scanned lines. Day~2 addresses three practical
+questions:
+
+\begin{enumerate}
+  \item Can comparable synthetic data be produced for the other four scripts?
+  \item Is the evaluation data kept separate from the training text?
+  \item Is free cloud hardware fast enough for the joint model?
+\end{enumerate}
+
+\section{Data}
+
+\subsection{Text sources}
+
+Javanese and Balinese text came mainly from Wikisource pages already written in the native script. Far less
+native text was available for Lontara and Batak, so it was supplemented with Buginese and Batak Wikipedia text
+converted from Latin with hand-written rules. Sundanese used the converted Wikipedia text from Day~1.
+
+The conversion rules were compared with paired Latin and native-script text in
+NusaAksara~\citep{adilazuarda2025nusaaksara}. Their output differed from the reference by 9.7\% of characters
+for Batak and 11.0\% for Lontara. Part of this comes from spelling variation and from distinctions that Latin
+text does not mark, such as two Lontara vowels both written \emph{e}. These differences do not make the
+synthetic labels wrong, because each image is drawn from its own label, but some spellings may be unusual.
+
+As on Day~1, short groups and sequences of random syllables were mixed with natural text to discourage the
+model from guessing words.
+
+\subsection{Synthetic lines}
+
+Table~\ref{tab:synthetic} summarises the training set. A further 1,000 lines per script were rendered for
+monitoring. Images are stored at a height of 64 pixels and reduced to 48 pixels when loaded.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Synthetic training data. Paragraphs are counted before the exclusions in
+  Section~\ref{sec:checks}. Width is the median at a height of 48 pixels.}
+  \label{tab:synthetic}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Script & Paragraphs & Font files & Lines & Characters & Width (px) \\
+    \midrule
+    Sundanese & 85,682 & 15 & 200,000 & 4,374,227 & 329 \\
+    Javanese & 83,159 & 15 & 200,000 & 4,176,057 & 258 \\
+    Balinese & 183,689 & 13 & 200,000 & 7,223,392 & 380 \\
+    Lontara & 16,721 & 5 & 200,000 & 2,861,408 & 292 \\
+    Batak & 12,864 & 7 & 200,000 & 2,364,845 & 264 \\
+    \midrule
+    Total & 382,115 & 55 & 1,000,000 & 20,999,929 & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The renderer imitates features seen in the real scans: wide letter spacing in Javanese metal type, a gap after
+Balinese punctuation, stray Latin text near Batak lines, fragments of neighbouring lines, speckle, blur, uneven
+strokes, and binarisation (Figure~\ref{fig:synthetic}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/synthetic-samples.png}
+  \caption{Synthetic validation lines, three per script, in the order Sundanese, Javanese, Balinese, Lontara,
+  Batak (left column first). Only widths of 380--640 pixels are shown.}
+  \label{fig:synthetic}
+\end{figure}
+
+\subsection{Real lines}
+
+Real lines came from NusaAksara. Lines containing characters outside the model's set, mostly mixed Latin or
+Arabic text, were removed: 2 Sundanese, 14 Javanese, 6 Balinese, 94 Lontara, and 47 Batak. The rest were
+divided by page (Table~\ref{tab:real}). The Sundanese split is identical to Day~1, so later results remain
+comparable. The test lines were not uploaded to the training machine.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Real lines after cleaning, with the number of pages in parentheses.}
+  \label{tab:real}
+  \begin{tabular}{lrrr}
+    \toprule
+    Script & Tuning & Validation & Test \\
+    \midrule
+    Sundanese & 242 (14) & 147 (7) & 432 (22) \\
+    Javanese & 240 (24) & 162 (13) & 400 (55) \\
+    Balinese & 137 (6) & 86 (3) & 221 (9) \\
+    Lontara & 117 (8) & 74 (6) & 191 (14) \\
+    Batak & 234 (8) & 138 (4) & 422 (11) \\
+    \midrule
+    Total & 970 (60) & 607 (33) & 1,666 (111) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Checks and corrections}
+\label{sec:checks}
+
+The first full render was checked before use, which exposed two problems.
+
+\paragraph{Overlap with evaluation text.} Among real lines of at least 12 characters, 18 Javanese tuning lines,
+9 Javanese test lines, and 5 Batak test lines also occurred in the text sources. The generator now excludes
+every paragraph containing such a line: 19 Javanese and 5 Batak paragraphs.
+
+\paragraph{Missing punctuation.} Question marks, exclamation marks, colons, quotation marks, and one Batak
+symbol were rare or absent although they occur in real lines. They are now inserted deliberately.
+
+All one million lines were then rendered again. Every label uses only characters allowed for its script. For the
+four new scripts, no label of at least 12 characters exactly matches a real line, and none of 3,000 sampled
+images per script was empty or unreadable by the loader.
+
+\section{Hardware Speed Test}
+
+The same 20,000 Sundanese lines were trained for five epochs on three configurations
+(Table~\ref{tab:speed}). Kaggle offers two T4 GPUs at no cost, limited to 30 hours per week and 12 hours per
+session. The T4 runs used 16-bit floating point (fp16) because the T4 has no hardware support for bfloat16.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Speed test on 20,000 Sundanese lines for five epochs. Time includes validation. CER is on the 147
+  real validation lines, at the best epoch.}
+  \label{tab:speed}
+  \begin{tabular}{lrrrr}
+    \toprule
+    Hardware & Images/s & Minutes & Steps & Real CER (\%) \\
+    \midrule
+    RTX 3060 (bfloat16) & 217 & 7.7 & 957 & 6.15 \\
+    One T4 (fp16) & 119 & 14.0 & 955 & 5.61 \\
+    Two T4s (fp16) & 201 & 8.2 & 475 & 9.67 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The second T4 raised throughput by a factor of about 1.7. Loading and preparing images on the CPU alone ran at more than
+3,200 images per second, so it was not the bottleneck.
+
+The two-GPU run had a higher CER. It processes twice as many images per step and therefore made half as many
+updates. Its curve is still behind at the fifth epoch (Figure~\ref{fig:speed}). A longer run should reduce the
+gap, but this has not been tested.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.72\linewidth, height=5.8cm, xlabel={Epoch}, ylabel={Real validation CER (\%)},
+        ymin=0, ymax=16, xtick={1,...,5}, restrict y to domain=0:20, grid=major, grid style={gray!25},
+        legend style={font=\footnotesize, draw=none, fill=white}, legend pos=north east]
+      \addplot[gray!70!black, thick, mark=triangle*] table[col sep=comma, x=epoch, y=real_val_cer]{data/speedtest_rtx3060.csv};
+      \addplot[blue!70!black, thick, mark=*, mark size=1.6pt] table[col sep=comma, x=epoch, y=real_val_cer]{data/speedtest_t4x1.csv};
+      \addplot[orange!90!black, thick, mark=square*, mark size=1.6pt] table[col sep=comma, x=epoch, y=real_val_cer]{data/speedtest_t4x2.csv};
+      \legend{RTX 3060, One T4, Two T4s}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Speed-test CER on real Sundanese validation lines. The two-GPU value at epoch 1 (100\%) is outside
+  the plotted range.}
+  \label{fig:speed}
+\end{figure}
+
+\section{Joint Training}
+
+The joint model keeps the Day~1 architecture, SVTRv2-T~\citep{du2025svtrv2} with a connectionist temporal
+classification (CTC) output~\citep{graves2006ctc}. Its output layer now covers 350 classes: the characters of
+all five scripts, shared space and punctuation, and the CTC blank. The model is not told which script a line
+contains. Table~\ref{tab:config} lists the configuration.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Configuration of the joint run.}
+  \label{tab:config}
+  \begin{tabular}{ll}
+    \toprule
+    Setting & Value \\
+    \midrule
+    Hardware & Two NVIDIA T4 GPUs (Kaggle) \\
+    Training data & 1,000,000 synthetic lines, no real lines \\
+    Initial weights & Public SVTRv2-T weights, new output layer \\
+    Parameters & 5.19 million \\
+    Epochs & 10 \\
+    Optimiser steps & 44,920 \\
+    Optimiser & AdamW~\citep{loshchilov2019adamw}, weight decay 0.05 \\
+    Peak learning rate & $4\times10^{-4}$, 7.5\% warm-up, cosine decay \\
+    Maximum total image width per batch & 48,000 px per GPU \\
+    Checkpoint selection & Mean real-validation CER over the five scripts \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+A short trial on 5,000 lines ran without errors before the full run began. Because 10 epochs exceed one Kaggle
+session, training stops after 11 hours, saves its state, and continues in a second session
+(Figure~\ref{fig:pipeline}).
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners=2pt, align=center, font=\small, minimum height=1.25cm, text width=2.95cm},
+      todo/.style={box, dashed}, arr/.style={-{Stealth}, thick}, node distance=0.6cm]
+    \node[box] (syn) {1,000,000\\synthetic lines};
+    \node[box, right=of syn] (one) {Session 1\\(running)};
+    \node[todo, right=of one] (two) {Session 2\\(to 10 epochs)};
+    \node[todo, right=of two] (next) {Fine-tuning\\and test};
+    \draw[arr] (syn) -- (one);
+    \draw[arr] (one) -- (two);
+    \draw[arr] (two) -- (next);
+  \end{tikzpicture}
+  \caption{Status when this note was written. Dashed boxes had not started.}
+  \label{fig:pipeline}
+\end{figure}
+
+\paragraph{Early status.} After 456 of 44,920 steps, the training loss had fallen from about 31 to 3.7 at
+164--287 images per second. This shows only that training is running; it says nothing about accuracy.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{No joint accuracy yet.} The central question of the project remains unanswered.
+  \item \textbf{Lontara and Batak are the weakest.} They have the fewest fonts and the least native text.
+  \item \textbf{No expert review.} Rendering was checked by AI-assisted visual inspection and by comparing fonts
+  with one another. No reader of these scripts has verified the images or labels.
+  \item \textbf{Small validation sets.} Some scripts have as few as 74 validation lines or three pages, so their
+  scores will be noisy.
+  \item \textbf{Pages, not books, are separated.} Tuning, validation, and test pages may share a book and typeface.
+  \item \textbf{Limited overlap check.} Only lines of at least 12 characters were compared, so shorter or
+  slightly different matches may remain.
+  \item \textbf{Single speed-test runs.} Small CER differences in Table~\ref{tab:speed} may be due to chance.
+\end{itemize}
+
+\section{Next Steps}
+
+\begin{enumerate}
+  \item Complete the 10 epochs and report validation CER separately for each script.
+  \item Decide from those curves whether more epochs or more varied data are needed.
+  \item Fine-tune with the 970 real tuning lines, then evaluate once on the test lines.
+  \item Compare Sundanese results with the Day~1 model and with \texttt{aksara-ocr}~\citep{ziii08aksaraocr}.
+  \item Ask readers of each script to check a sample of 50--100 lines.
+\end{enumerate}
+
+\section*{Data and Reproducibility}
+
+This repository contains the report source and the aggregate numbers behind the figures and tables. NusaAksara is
+released under a non-commercial licence; its images and transcriptions are not redistributed here. The training
+package on Kaggle is private. Training code and model weights are not yet public.
+
+\section*{Use of AI Assistance}
+
+This work was AI-assisted. Claude (Anthropic) wrote the code, prepared the data, ran the experiments, and drafted
+this note under the author's direction. The results still need to be checked by readers of the five scripts.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

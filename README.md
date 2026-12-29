@@ -6,6 +6,7 @@ Sundanese, Javanese, Balinese, Lontara, and Batak.
 | Day | Date | Topic | Main result | Report |
 |---|---|---|---|---|
 | 1 | 28 Dec 2026 | Sundanese text-line baseline | 3.93% CER on 432 real scanned lines | [PDF](day-01/report.pdf) · [LaTeX](day-01/report.tex) |
+| 2 | 29 Dec 2026 | Five-script data and start of joint training | 1,000,000 synthetic lines; joint training in progress, no accuracy yet | [PDF](day-02/report.pdf) · [LaTeX](day-02/report.tex) |
 
 These are working notes, not peer-reviewed papers. Please read the limitations section of each report
 before citing a number.
@@ -23,6 +24,8 @@ tectonic report.tex
 
 - `day-01/data/`: aggregate results used in the report (training curves, per-page scores, summary)
 - `day-01/figures/`: synthetic text lines generated for this project
+- `day-02/data/`: dataset statistics and hardware speed-test results
+- `day-02/figures/`: synthetic text lines in all five scripts
 - `fonts/`: Noto Sans Sundanese, under the [SIL Open Font License](fonts/OFL.txt)
 
 Images and transcriptions from [NusaAksara](https://huggingface.co/datasets/NusaAksara/NusaAksara) are not
