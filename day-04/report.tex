@@ -1,0 +1,280 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue!50!black]{hyperref}
+
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Toward a Compact OCR Model\\for Five Indonesian Scripts}\\[4pt]
+\large Day 4 Technical Note: Historical Print Corpora, Silver Labels, Constrained Decoding, and ONNX Release}
+\author{Ditya Athallah\\\small Independent project}
+\date{30 December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+\noindent
+Day~3 locked the first held-out NusaAksara test score (4.80\% normalised CER) for \texttt{5aksara-v0.1} and showed
+that fine-tuning repeatedly on the same 970 real lines had saturated. Day~4 expands training to historical printed
+books across Javanese, Batak, and Lontara through five controlled iterations (\texttt{5aksara-v0.2.1} to
+\texttt{5aksara-v0.2.5}), introduces script-constrained CTC decoding, and releases both \texttt{v0.1} and
+\texttt{v0.2} as standalone ONNX models on Hugging Face~\citep{fiveaksarahf2026}. On unseen historical books,
+\texttt{5aksara-v0.2} cut Javanese CER from 15.23\% to 7.54\%, lowered unseen Lontara Bible pilot CER against a
+strong frontier vision reader from 3.89\% to 0.29\% (Makassarese) and 5.51\% to 0.47\% (Buginese) by eliminating
+dropped vowel dots, and lowered unseen Amsterdam Batak print CER from 2.26\% to 1.33\%, while lowering NusaAksara
+Lontara validation CER from 5.15\% to 4.86\% (mean 5-script validation 2.94\%). Exported to ONNX, the 5.19M-parameter
+model runs in 92.6\,ms/line on CPU at 20.94\,MB (FP32) or 86.9\,ms/line at 7.82\,MB (INT8, +0.08 CER points). The
+held-out NusaAksara test set from Day~3 was not reopened.
+\end{abstract}
+
+\section{Introduction}
+
+After Day~3, the model worked well on the handful of books represented in NusaAksara~\citep{adilazuarda2025nusaaksara},
+but faltered on unfamiliar printed typefaces: 15.23\% CER on four unseen Javanese books before adding Javanese book
+data (\texttt{v0.2.1}), systematic confusion of 19th-century Lontara \emph{ka} with \emph{wa}, dropped small Lontara
+vowel dots (\emph{i}/\emph{u}), and 10.41\% normalised test CER on Batak. Day~4 addresses four questions:
+
+\begin{enumerate}
+  \item How much does adding historical printed corpora improve out-of-book generalisation without hurting the five
+  NusaAksara validation scripts?
+  \item Can frontier vision models supply usable ``silver labels'' for untranscribed 19th-century books when gated
+  by trap lines, same-book examples, and dictionary filters?
+  \item How much does script-constrained CTC decoding help at inference time without retraining?
+  \item What are the real CPU speed, file size, and CER trade-offs of exporting \texttt{v0.1} and \texttt{v0.2} to
+  ONNX (FP32, FP16, and dynamic INT8)?
+\end{enumerate}
+
+Model versions follow \texttt{5aksara-v0.x.y}: \texttt{5aksara-v0.1.2} is the Day~3 baseline released as
+\texttt{v0.1}, and \texttt{5aksara-v0.2.5} is the fifth corpus iteration released as \texttt{v0.2}. Every run in
+the 0.2 series (from \texttt{0.2.3b} onwards) starts from the same checkpoint (\texttt{0.2.2}) for 4 epochs at peak
+learning rate $5\times10^{-5}$ on an RTX~5070 (about 29--30\,min per run) so comparisons stay fair.
+
+\section{Historical Corpora and Silver-Label Protocol}
+
+Six new print sources were gathered and audited for page-level overlap before training:
+
+\begin{itemize}
+  \item \textbf{Javanese (\texttt{ziii08} real lines)~\citep{ziii08aksaraocr}:} 47,022 training lines and 558
+  validation lines from four held-out books, after removing 21 lines that overlapped NusaAksara.
+  \item \textbf{Batak Toba (Nommensen, 1878)~\citep{nommensen1878}:} 493 pages cut into 61,756 pieces (40 pages
+  reserved in \texttt{halaman\_uji.json} before labelling). Two-reader agreement plus blind adjudication yielded
+  12,648 Tier-A and 1,570 Tier-B training pieces.
+  \item \textbf{Batak Toba (van der Tuuk, Amsterdam 1859--1867)~\citep{tuuk1859lukas,tuuk1867gospels}:} four
+  public-domain editions (Luke, Matthew, Mark, Acts; 457 pages, 17,120 full lines; 40 pages reserved). Unlike
+  Nommensen 1878, these editions print continuous text without word spaces and use a different metal typeface; lines
+  were therefore kept whole rather than split mid-syllable.
+  \item \textbf{Lontara Makassarese grammar (Matthes, 1858)~\citep{matthes1858spraakkunst}:} 566 verified training
+  words and 292 held-out words extracted from bracketed Latin keys. Training on single words (\texttt{0.2.3}) caused
+  the model to delete spaces on full pages (362 deletions) and was rejected; joining the same 566 words into 6,000
+  spaced lines (\texttt{0.2.3b}) resolved the failure.
+  \item \textbf{Lontara Bibles (Makassar 1875; Bugis 1888)~\citep{biblemakassar1875,biblebugis1888}:} streamed
+  directly from \texttt{MERGED\_jp2.tar} with per-page pitch scaling to about 62\,px (the Bugis archive mixes 300\,DPI and
+  400\,DPI scans). Cutting yielded 232,347 Makassarese and 227,651 Buginese training pieces, with 100 full pages
+  reserved per Bible before any labelling.
+  \item \textbf{Unlabelled NusaAksara Lontara pages:} 41 pages (536 lines) present in NusaAksara's segmentation split
+  with zero overlap against \texttt{tune}/\texttt{val}/\texttt{test}, cropped with the Day~3 \texttt{t25} method.
+\end{itemize}
+
+\paragraph{Selecting and auditing AI readers.} On a 20-line per-script benchmark with 10 solved examples, only Claude
+Opus~5.6 (\texttt{high} effort: 1.4\% Batak, 7.5\% Lontara) and GPT-6.2 Sol (2.4\% Batak, 7.5\% Lontara) were
+accurate enough to draft silver labels; smaller or cheaper models scored 8.5\%--34\% or failed outright. Every
+production sheet placed 10--12 visually verified same-typeface examples above 12 numbered lines (10 questions plus
+2 hidden traps), and any run whose same-book trap CER exceeded 4\% was halted automatically:
+
+\begin{itemize}
+  \item \textbf{Makassar 1875 (1,000 training pieces + 200 held-out pilot):} human-keyed Matthes~1858 traps scored
+  \textbf{0.80\% CER} on the pilot (19/20 exact) and \textbf{1.25\%} on the 1,000-piece run (94/100 exact); 989
+  pieces accepted.
+  \item \textbf{Bugis 1888 (1,000 training pieces + 200 held-out pilot):} same-book traps scored \textbf{2.27\%}
+  (0 cross-vowel \emph{é}/\emph{o} flips across 1,000 lines; 980 accepted). Head-to-head dictionary check on words
+  where Opus and \texttt{0.2.3b} disagreed: Opus won \textbf{84 to 19}.
+  \item \textbf{NusaAksara Lontara (536 lines):} Opus flagged 126 mixed Arabic/Latin lines as \texttt{CAMPUR}; on
+  99 pure-Lontara \texttt{tune} traps, Opus scored 4.38\% CER. Strict two-reader filtering (254 exact agreements plus
+  28 dictionary-winning corrections with edit distance $\le 3$) retained \textbf{282 clean lines}.
+  \item \textbf{Batak van der Tuuk (600 training lines + 194 held-out pilot):} using 10 Tier-A same-book examples
+  from the pilot, same-book traps scored \textbf{0.08\% CER} (1 error in 1,299 characters, 59/60 exact); \textbf{588
+  lines} accepted.
+\end{itemize}
+
+\section{Constrained CTC Decoding}
+
+Before retraining on the Lontara Bibles, we added optional logit masking prior to greedy CTC argmax
+(\texttt{--batas} / \texttt{--larang}), restricting output to a single script block plus punctuation and, for
+Makassarese, forbidding the Bugis-only vowel sign \emph{ae} (U+1A1B). Table~\ref{tab:ctc} shows the immediate effect
+on 20 held-out Bible pages using \texttt{5aksara-v0.2.3b} with zero retraining.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Effect of script-constrained CTC decoding on 20-page Lontara Bible samples (\texttt{5aksara-v0.2.3b}).}
+  \label{tab:ctc}
+  \begin{tabular}{llrrrr}
+    \toprule
+    Language & Decoding & Dict.\ ($\ge 4$) & Dict.\ ($\ge 6$) & Illegal \emph{ae} & Foreign \\
+    \midrule
+    Makassar & Unconstrained & 29.22\% & 13.88\% & 331 & 17 \\
+    Makassar & Constrained (no \emph{ae}) & \textbf{31.74\%} & \textbf{15.37\%} & \textbf{0} & \textbf{0} \\
+    Bugis & Unconstrained & 25.47\% & 9.56\% & 925 & 61 \\
+    Bugis & Constrained & \textbf{25.62\%} & \textbf{9.76\%} & 925 & \textbf{0} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+On changed words, constrained decoding won \textbf{74--0} on Makassarese and \textbf{3--0} on Buginese against the
+modern Bible vocabulary, with zero regression on NusaAksara Lontara validation (5.01\%) or Matthes~1858 (0.24\%).
+
+\section{Iterative Results: \texttt{5aksara-v0.1.2} to \texttt{5aksara-v0.2.5}}
+
+Table~\ref{tab:v02} tracks validation CER across all five NusaAksara scripts alongside out-of-book Javanese and
+Matthes~1858 scores. Figure~\ref{fig:books} and Table~\ref{tab:pilots} show the gains on unseen held-out pilots and
+20-page Bible reads.
+
+\begin{table}[htbp]
+  \centering\small\setlength{\tabcolsep}{4.5pt}
+  \caption{Normalised validation CER (\%) across iterations. Javanese \texttt{ziii08} is 558 lines from four unseen
+  books; Matthes~1858 is 292 held-out words.}
+  \label{tab:v02}
+  \begin{tabular}{lrrrrrrrr}
+    \toprule
+    Version & Sund. & Jav. & Bal. & Lont. & Batak & Mean 5 & Jav.\ \texttt{ziii08} & Lont.\ 1858 \\
+    \midrule
+    \texttt{v0.1.2} & 1.54 & 3.95 & 0.86 & 5.15 & 3.37 & 2.97 & -- & -- \\
+    \texttt{v0.2.1} & 1.58 & 4.01 & 0.93 & 5.15 & 2.98 & 2.93 & 15.23 & -- \\
+    \texttt{v0.2.2} & 1.63 & 3.48 & 1.00 & \textbf{4.86} & 3.37 & \textbf{2.87} & 7.36 & 3.70 \\
+    \texttt{v0.2.3b} & 1.72 & 3.51 & 0.89 & 5.01 & 3.24 & \textbf{2.87} & 7.20 & \textbf{0.24} \\
+    \texttt{v0.2.4} & 1.63 & 3.43 & 0.89 & 5.30 & 3.50 & 2.95 & \textbf{7.12} & 0.32 \\
+    \texttt{v0.2.5} & 1.81 & 3.48 & 0.93 & \textbf{4.86} & 3.63 & 2.94 & 7.54 & \textbf{0.24} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering\small\setlength{\tabcolsep}{4.5pt}
+  \caption{Unseen book-pilot CER (\%) vs.\ Opus~5.6 (left) and constrained 20-page Bible dictionary match (\%, right).}
+  \label{tab:pilots}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    Version & Mak.\ pilot & Bug.\ pilot & Tuuk pilot & Mak.\ $\ge 4$ & Mak.\ $\ge 6$ & Bug.\ $\ge 4$ & Bug.\ $\ge 6$ \\
+    \midrule
+    \texttt{v0.2.3b} & 3.89 & 5.51 & -- & 31.74 & 15.37 & 25.62 & 9.76 \\
+    \texttt{v0.2.4} & 0.33 & 0.50 & 2.26 & \textbf{36.22} & 19.26 & \textbf{31.74} & \textbf{16.60} \\
+    \texttt{v0.2.5} & \textbf{0.29} & \textbf{0.47} & \textbf{1.33} & 35.74 & \textbf{19.27} & 31.50 & 16.50 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[ybar, bar width=11pt, width=0.84\linewidth, height=5.8cm,
+        ylabel={CER (\%)}, ymin=0, ymax=6.5, enlarge x limits=0.18,
+        symbolic x coords={Mak, Bug, Tuuk, NusaLon},
+        xticklabels={{Makassar\\pilot}, {Bugis\\pilot}, {Batak Tuuk\\pilot}, {NusaAksara\\Lontara val}},
+        xtick=data, xticklabel style={font=\footnotesize, align=center}, grid=major, grid style={gray!25},
+        legend style={font=\footnotesize, draw=none, at={(0.5,1.04)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=10pt}}]
+      \addplot[fill=gray!55] coordinates {(Mak,3.89) (Bug,5.51) (Tuuk,0) (NusaLon,5.01)};
+      \addplot[fill=orange!75!black] coordinates {(Mak,0.33) (Bug,0.50) (Tuuk,2.26) (NusaLon,5.30)};
+      \addplot[fill=blue!65!black] coordinates {(Mak,0.29) (Bug,0.47) (Tuuk,1.33) (NusaLon,4.86)};
+      \legend{\texttt{v0.2.3b}, \texttt{v0.2.4}, \texttt{v0.2.5}}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Unseen book-pilot CER and NusaAksara Lontara validation CER across \texttt{0.2.3b}, \texttt{0.2.4}, and
+  \texttt{0.2.5}. (\texttt{0.2.3b} was not evaluated on the Batak van der Tuuk pilot.)}
+  \label{fig:books}
+\end{figure}
+
+\paragraph{Error breakdown.} In \texttt{0.2.3b}, 70.3\% of Makassarese pilot discrepancies (64/91) and most Buginese
+discrepancies (74 + 36 \emph{ae}/\emph{i} confusions) were dropped small vowel dots (\emph{i}/\emph{u}). Adding
+1,969 Opus-labelled Bible pieces in \texttt{0.2.4} drove dropped \emph{i}/\emph{u} dots to \textbf{0} on both
+held-out pilots, lifted Buginese long-word ($\ge 6$) dictionary match from 9.76\% to 16.60\% (141--19 head-to-head),
+and cut unconstrained Makassarese illegal \emph{ae} from 331 to 4. In \texttt{0.2.5}, adding 282 strict NusaAksara
+Lontara lines brought NusaAksara Lontara validation down from 5.30\% to 4.86\% (exact lines 31.1\% to 35.1\%), while
+588 van der Tuuk Batak lines cut unseen van der Tuuk pilot CER from 2.26\% to 1.33\% (dropped \emph{o} fell 23 to 4;
+dropped \emph{u} fell 14 to 0) and raised Batak~1878 full-piece Latin matches from 13,938 to 14,027. A minor trade-off
+appeared on Javanese \texttt{ziii08} (7.12\% to 7.54\%) because \texttt{0.2.5} selected its best checkpoint at epoch~2
+rather than epoch~3.
+
+\section{ONNX Export, Quantisation, and Public Release}
+
+Both \texttt{5aksara-v0.1} (from \texttt{0.1.2}) and \texttt{5aksara-v0.2} (from \texttt{0.2.5}) were exported to
+ONNX (opset~17, standard attention for runtime portability, dynamic batch and width) in three formats: FP32, FP16
+(with FP32 I/O), and dynamic INT8 (excluding final decoder linear layers). Against PyTorch on widths 160, 480, and
+960\,px, FP32 maximum absolute logit difference was $\le 5\times10^{-6}$. Table~\ref{tab:onnx} reports pure-CPU
+benchmarks on a 4-thread Intel i5-1334U laptop with zero PyTorch dependency.
+
+\begin{table}[htbp]
+  \centering\small\setlength{\tabcolsep}{4pt}
+  \caption{Standalone ONNX CPU benchmark (4 threads, 528 NusaAksara validation lines, normalised CER \%).}
+  \label{tab:onnx}
+  \begin{tabular}{llrrrrrrrr}
+    \toprule
+    Release & Format & Size & ms/line & Mean 5 & Sund. & Jav. & Bal. & Lont. & Batak \\
+    \midrule
+    \texttt{v0.1} & FP32 & 20.94\,MB & 90.1 & 2.98 & 1.72 & 3.98 & 0.86 & 5.10 & 3.24 \\
+                  & FP16 & 10.62\,MB & 132.3 & 2.98 & 1.72 & 3.98 & 0.86 & 5.10 & 3.24 \\
+                  & INT8 & \textbf{7.82\,MB} & \textbf{88.6} & 3.05 & 1.72 & 3.98 & 0.86 & 5.30 & 3.37 \\
+    \midrule
+    \texttt{v0.2} & FP32 & 20.94\,MB & 92.6 & \textbf{2.91} & 1.72 & 3.51 & 0.93 & 4.91 & 3.50 \\
+                  & FP16 & 10.62\,MB & 131.7 & \textbf{2.91} & 1.72 & 3.48 & 0.93 & 4.91 & 3.50 \\
+                  & INT8 & \textbf{7.82\,MB} & \textbf{86.9} & 2.99 & 1.76 & 3.48 & 0.96 & 5.01 & 3.76 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+All six files are well below the 25\,MB target. FP32 offers full accuracy at about 11 lines/sec on CPU, INT8 cuts size by
+63\% to 7.82\,MB and runs slightly faster at +0.07--0.08 CER points, and FP16 halves download size with zero accuracy
+loss (slower on CPU due to cast overhead). Both releases are published under \texttt{CC BY-NC-SA 4.0} with a
+standalone \texttt{infer.py} at \url{https://huggingface.co/Dityath/5aksara}.
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Silver labels in \texttt{v0.2}.} Historical book pilots and training labels in \texttt{v0.2} are
+  AI-transcribed (Opus~5.6 and Sol), not human-verified. Although same-book trap CER was 0.08\%--2.27\%, pilot CER
+  against Opus measures agreement with a stronger reader, not ground-truth human accuracy.
+  \item \textbf{Held-out test set remains closed.} The 4.80\% NusaAksara test figure belongs to \texttt{v0.1} only;
+  \texttt{v0.2} is evaluated on validation splits, unseen book pilots, and dictionary coverage.
+  \item \textbf{Cross-edition trap sensitivity.} On Bugis~1888 sheets, traps from the 1858 Makassarese grammar scored
+  4.31\% due to 1858 \emph{é}/\emph{o} glyph differences that occurred zero times in the 1888 Bible. Auto-stop gates
+  must always use same-edition traps.
+  \item \textbf{Single-line scope.} Full-page line detection, handwritten manuscripts, and Unicode-to-Latin
+  transliteration remain outside this release.
+\end{itemize}
+
+\section{Next Steps}
+
+\begin{enumerate}
+  \item Build a lightweight web demo running \texttt{model\_int8.onnx} or \texttt{model\_fp32.onnx} in CPU/browser.
+  \item Implement a separate Unicode-to-Latin transliteration module evaluated on NusaAksara's transliteration split.
+  \item Add an automatic line detector handling slanted and tightly spaced pages (such as Day~3's \texttt{Batak\_13}).
+  \item Explore \texttt{5aksara-v0.3} with a larger backbone (SVTRv2-S/B) or 64\,px input height for stacked Javanese
+  and Balinese glyphs.
+\end{enumerate}
+
+\section*{Data and Reproducibility}
+
+This repository holds the report source and aggregate CSVs behind every table and figure (\texttt{day-04/data/}).
+Model weights and standalone ONNX inference code are published at \url{https://huggingface.co/Dityath/5aksara} under
+\texttt{CC BY-NC-SA 4.0}. NusaAksara images/labels and modern Bible texts used solely as local dictionary filters are
+not redistributed.
+
+\section*{Use of AI Assistance}
+
+This work was AI-assisted under the author's direction. Claude Opus~5.6 (Anthropic), GPT-6.2 Sol (OpenAI), and
+Gemini/Piper assisted with data preparation, silver labelling, training scripts, ONNX export, and drafting this note.
+Human review by readers of the five scripts remains needed.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

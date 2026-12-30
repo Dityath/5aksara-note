@@ -1,0 +1,5 @@
+language,decoding,dict_ge4_pct,dict_ge6_pct,ae_count,foreign_chars
+makassar,unconstrained,29.22,13.88,331,17
+makassar,constrained,31.74,15.37,0,0
+bugis,unconstrained,25.47,9.56,925,61
+bugis,constrained,25.62,9.76,925,0
