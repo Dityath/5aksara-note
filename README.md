@@ -9,6 +9,11 @@ Sundanese, Javanese, Balinese, Lontara, and Batak.
 | 2 | 29 Dec 2026 | Five-script data and start of joint training | 1,000,000 synthetic lines; joint training in progress, no accuracy yet | [PDF](day-02/report.pdf) · [LaTeX](day-02/report.tex) |
 | 3 | 30 Dec 2026 | Joint training, fine-tuning, and first test results | 4.80% mean normalised CER (5.67% raw) on 1,666 real lines; Batak still above the 10% target | [PDF](day-03/report.pdf) · [LaTeX](day-03/report.tex) |
 | 4 | 30 Dec 2026 | Historical print corpora, silver labels, constrained CTC, and ONNX release | `5aksara-v0.1` & `v0.2` published as ONNX (7.8–20.9 MB, ~90 ms/line CPU); unseen Makassar/Bugis pilot 0.29%/0.47%, Batak van der Tuuk 1.33%, Lontara val 4.86% | [PDF](day-04/report.pdf) · [LaTeX](day-04/report.tex) |
+| 5 | 1 Jan 2027 | New print sources, a 64-pixel model family, and corrections to Day 4 | `v0.2.6`: 2.82% mean validation CER; `v0.3` Tiny (3.14%) and Small (2.82%) do not clearly beat it; Base still training | [PDF](day-05/report.pdf) · [LaTeX](day-05/report.tex) |
+
+> **Correction to Day 4 (1 Jan 2027).** The Batak van der Tuuk result for `v0.2` (1.33%) was measured on images
+> compressed by a metadata error. At the correct width it is **1.67%**. Its lines also came mostly from pages that
+> supplied training lines, so it is not an unseen-page result. See Section 6 of the [Day 5 report](day-05/report.pdf).
 
 Public ONNX model weights (`v0.1` and `v0.2`, `CC BY-NC-SA 4.0`): [huggingface.co/Dityath/5aksara](https://huggingface.co/Dityath/5aksara).
 
@@ -32,6 +37,7 @@ tectonic report.tex
 - `day-02/figures/`: synthetic text lines in all five scripts
 - `day-03/data/`: training curves, validation comparison, and test results
 - `day-04/data/`: `v0.2` iteration progression, constrained CTC decoding, unseen book pilots, and ONNX CPU benchmarks
+- `day-05/data/`: new sources, 16 benchmarks, training curves, paired intervals, and the frame and width checks
 - `fonts/`: Noto Sans Sundanese, under the [SIL Open Font License](fonts/OFL.txt)
 
 Images and transcriptions from [NusaAksara](https://huggingface.co/datasets/NusaAksara/NusaAksara) are not

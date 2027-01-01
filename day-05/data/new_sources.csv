@@ -1,0 +1,9 @@
+script,source,train_lines,heldout_lines,labels,trap_cer
+Balinese,NusaAksara pages without labels,208,0,"AI, two readers",2.6
+Balinese,Nagarakertagama,255,90,"AI, two readers",3.78
+Javanese,Puspawarni; Pepethikan Prajanjian Lami,3095,765,"human (Wikisource, validated)",
+Cacarakan,Batavia Landsdrukkerij books,942,432,"human (Wikisource, validated)",
+Batak,Van der Tuuk 1855 and Spraakkunst II,81,38,"AI, two readers",1.42
+Batak,Woordenboek 1861,47,13,"AI, two passes",1.23
+Lontara,Matthes 1856 and 1883,274,0,"AI, two readers",2.33
+Sundanese,27-font specimen,0,27,specimen text,

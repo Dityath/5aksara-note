@@ -1,0 +1,5 @@
+model,errors_squeezed_0.75,cer_squeezed_0.75,errors_true_width,cer_true_width,width_used_in_benchmark
+v0.2.5,55,1.31,70,1.67,squeezed
+v0.2.6,51,1.21,63,1.5,squeezed
+v0.3-tiny,56,1.33,74,1.76,true
+v0.3-small,55,1.31,65,1.55,true

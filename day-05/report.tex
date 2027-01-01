@@ -1,0 +1,356 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue!50!black]{hyperref}
+
+\usepackage{xurl}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Toward a Compact OCR Model\\for Five Indonesian Scripts}\\[4pt]
+\large Day 5 Technical Note: New Print Sources, a 64-Pixel Model Family, and Corrections to Day 4}
+\author{Ditya Athallah\\\small Independent project}
+\date{1 January 2027}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+\noindent
+Day~5 covers two rounds of work. First, 4,902 training lines and 1,365 evaluation lines from new printed sources
+produced \texttt{5aksara-v0.2.6}, which lowered mean validation CER from 2.96\% to 2.82\% and improved most of the
+book benchmarks. Second, a new family, \texttt{5aksara-v0.3}, raises the input height from 48 to 64 pixels and comes
+in three sizes. \textbf{The two finished models do not clearly beat \texttt{v0.2.6}:} against it on 16 benchmarks,
+Tiny (5.19M parameters) wins 6, loses 8, and ties 2; Small (11.35M) wins 7, loses 8, and ties 1. A follow-up
+analysis found that part of this result came from the evaluation itself. One Javanese book has ornamental frames that
+every model reads as letters; without it, CER on the other three books falls from 2.22\% (\texttt{v0.2.6}) to 1.19\%
+(Tiny) and 0.93\% (Small). In one Batak benchmark, wrong width metadata gave the 48-pixel models an easier,
+compressed image. \textbf{This also affects a published number:} the Day~4 van der Tuuk result for \texttt{v0.2}
+(1.33\%) becomes 1.67\% at the correct width, and its lines were not from unseen pages as Day~4 implied. Training of
+the largest model and a test of width augmentation are still in progress. The held-out NusaAksara test set was not
+reopened.
+\end{abstract}
+
+\section{Introduction}
+
+Day~4 ended with \texttt{5aksara-v0.2.5}, released as \texttt{v0.2}~\citep{fiveaksarahf2026}, and two open ideas:
+more varied printed sources, and a larger or sharper model. Day~5 asks:
+
+\begin{enumerate}
+  \item Does adding \emph{new typefaces and books}, rather than more lines from known books, improve the same small
+  model?
+  \item Do a 64-pixel input and a larger backbone improve accuracy enough to justify their cost on phones and laptops?
+  \item Where the new models lose, is the cause the model, the training recipe, or the measurement?
+\end{enumerate}
+
+Scoring follows Day~3: normalised character error rate (CER), with the NusaAksara~\citep{adilazuarda2025nusaaksara}
+validation split as the main reference.
+
+\section{New Printed Sources}
+
+Table~\ref{tab:sources} lists the additions. Evaluation pages were reserved before any labelling or alignment.
+Javanese and Cacarakan lines use human transcriptions marked as validated on Wikisource. The Balinese, Batak, and
+Lontara lines are \emph{silver labels}: transcribed by AI readers, checked with hidden trap lines of known text, and
+kept only after a second reading. Lines sharing a 12-character sequence with NusaAksara were removed.
+
+\begin{table}[htbp]
+  \centering\small\setlength{\tabcolsep}{5pt}
+  \caption{Lines added for \texttt{v0.2.6}. ``Trap CER'' is the AI reader's error rate on hidden lines of known text.}
+  \label{tab:sources}
+  \begin{tabular}{llrrlr}
+    \toprule
+    Script & Source & Train & Held out & Labels & Trap CER \\
+    \midrule
+    Balinese & NusaAksara pages without labels & 208 & -- & AI & 2.60\% \\
+    Balinese & \emph{Nagarakertagama}~\citep{nagarakertagama} & 255 & 90 & AI & 3.78\% \\
+    Javanese & Two Wikisource books~\citep{wikisourcejv} & 3,095 & 765 & Human & -- \\
+    Cacarakan & Batavia government press~\citep{wikisourcesu} & 942 & 432 & Human & -- \\
+    Batak & Van der Tuuk, 1855 and 1864--67~\citep{tuuk1855schrift,tuuk1867spraakkunst} & 81 & 38 & AI & 1.42\% \\
+    Batak & Van der Tuuk dictionary, 1861~\citep{tuuk1861woordenboek} & 47 & 13 & AI & 1.23\% \\
+    Lontara & Matthes, 1856 and 1883~\citep{matthes1856koran,matthes1883poezie} & 274 & -- & AI & 2.33\% \\
+    Sundanese & Specimen of 27 fonts~\citep{sundaspecimen} & -- & 27 & Specimen & -- \\
+    \midrule
+    Total & & 4,902 & 1,365 & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+No public-domain printed book in modern standard Sundanese script was found, which is expected because that standard
+dates from the 1990s. Sundanese therefore gained an evaluation set but no training lines.
+
+\section{\texttt{5aksara-v0.2.6}}
+
+The architecture is unchanged: SVTRv2-T~\citep{du2025svtrv2} with CTC~\citep{graves2006ctc}, 48-pixel input, and 5.19M
+parameters. Like the later 0.2 models, it starts from \texttt{v0.2.2}, here with the new lines added, and trains
+for 4 epochs at a peak learning rate of $5\times10^{-5}$ (19 minutes on an A100).
+
+Mean validation CER fell from 2.96\% to 2.82\% (Table~\ref{tab:bench}). The larger gains were on books: Javanese
+\texttt{ziii08}~\citep{ziii08aksaraocr} from 7.58\% to 6.42\%, Cacarakan from 4.44\% to 3.61\%, Javanese Wikisource
+from 3.46\% to 3.04\%, and the small multi-dialect Batak set from 1.32\% to 0.60\%. Javanese and Balinese validation
+CER rose by 0.05 and 0.03 points. No paired intervals were computed for this comparison.
+
+\section{The \texttt{v0.3} Family}
+
+\subsection{Design}
+
+Stacked Javanese and Balinese glyphs lose detail at 48 pixels, so all \texttt{v0.3} models use 64. Three sizes share
+one recipe: Tiny (5.19M parameters), Small (11.35M), and Base (19.85M).
+
+\begin{itemize}
+  \item \textbf{Initial weights.} All three start from the public SVTRv2 weights~\citep{du2025svtrv2} trained on
+  Union14M~\citep{jiang2023union14m}, not from \texttt{v0.2.6}, so that the sizes can be compared fairly.
+  \item \textbf{Stage 1.} Ten epochs on one million synthetic lines, 200,000 per script. The number of fonts per
+  script rose from 15 to 16 (Sundanese), 15 to 21 (Javanese), 13 to 15 (Balinese), 5 to 38 (Lontara), and 7 to 9
+  (Batak). The new fonts were found through the Aksara di Nusantara catalogue~\citep{aksaradinusantara}.
+  \item \textbf{Stage 2.} Ten epochs of fine-tuning, each with 100,000 synthetic images and 104,142 weighted
+  real-line images from the same sources as \texttt{v0.2.6}.
+\end{itemize}
+
+\subsection{Stage 1: synthetic lines only}
+
+Figure~\ref{fig:stage1} shows CER on real validation lines before any real training data is used. The best means were
+8.45\% (Tiny, epoch 7), 8.33\% (Small, epoch 8), and 8.03\% (Base, epoch 8 of 10, still training). The curves are
+noisy, mainly because Batak moves between 22\% and 34\%. By contrast, CER on synthetic lines kept falling almost
+steadily. Choosing the checkpoint by this real-line mean therefore stopped Tiny and Small before the end of their
+schedule, which may have cost some accuracy.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.80\linewidth, height=6.2cm, xlabel={Stage 1 epoch}, ylabel={Mean real validation CER (\%)},
+        ymin=7.5, ymax=11.5, xmin=0.6, xmax=10.4, xtick={1,...,10}, grid=major, grid style={gray!25},
+        legend cell align=left, legend style={font=\footnotesize, draw=none, at={(0.98,0.97)}, anchor=north east}]
+      \addplot[gray!70!black, thick, mark=square*, mark size=1.6pt] table[col sep=comma, x=epoch, y=mean]{data/stage1_tiny.csv};
+      \addplot[orange!85!black, thick, mark=triangle*] table[col sep=comma, x=epoch, y=mean]{data/stage1_small.csv};
+      \addplot[blue!65!black, thick, mark=*, mark size=1.8pt] table[col sep=comma, x=epoch, y=mean]{data/stage1_base.csv};
+      \legend{Tiny, Small, Base (in progress)}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Mean CER on real validation lines during synthetic training, original labels. The vertical axis does not
+  start at zero.}
+  \label{fig:stage1}
+\end{figure}
+
+\subsection{Stage 2: real lines}
+
+Real lines cut the raw mean roughly in half within one epoch. It then flattened: Tiny moved between 4.06\% and 4.40\%
+and Small between 3.77\% and 4.14\%. The selected checkpoints are epoch 8 for Tiny and epoch 10 for Small.
+Table~\ref{tab:bench} gives the full comparison.
+
+\begin{table}[htbp]
+  \centering\small\setlength{\tabcolsep}{5pt}
+  \caption{Normalised CER (\%) on all 16 benchmarks; best value in bold. Rows marked $\dagger$ use AI labels for
+  evaluation. The marked Javanese and Batak rows ($\ddagger$) have measurement problems explained in
+  Section~\ref{sec:analysis}.}
+  \label{tab:bench}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Benchmark & Lines & \texttt{v0.2.5} & \texttt{v0.2.6} & \texttt{v0.3} Tiny & \texttt{v0.3} Small \\
+    \midrule
+    NusaAksara Sundanese & 147 & 1.76 & 1.67 & 1.63 & \textbf{1.54} \\
+    NusaAksara Javanese & 162 & 3.51 & 3.56 & 3.40 & \textbf{3.12} \\
+    NusaAksara Balinese & 86 & \textbf{0.93} & 0.96 & 1.00 & 1.10 \\
+    NusaAksara Lontara & 74 & 4.96 & \textbf{4.67} & 5.40 & 5.25 \\
+    NusaAksara Batak & 138 & 3.63 & 3.24 & 4.28 & \textbf{3.11} \\
+    \emph{Mean of the five} & & \emph{2.96} & \emph{\textbf{2.82}} & \emph{3.14} & \emph{\textbf{2.82}} \\
+    \midrule
+    Javanese \texttt{ziii08} $\ddagger$ & 558 & 7.58 & 6.42 & \textbf{4.26} & 6.02 \\
+    Javanese Wikisource & 765 & 3.46 & 3.04 & 3.02 & \textbf{2.97} \\
+    Cacarakan & 432 & 4.44 & 3.61 & 3.67 & \textbf{3.45} \\
+    Lontara grammar, 1858 & 292 & \textbf{0.24} & \textbf{0.24} & 0.40 & 0.32 \\
+    Makassar Bible, 1875 $\dagger$ & 200 & \textbf{0.29} & \textbf{0.29} & \textbf{0.29} & 0.33 \\
+    Bugis Bible, 1888 $\dagger$ & 200 & \textbf{0.47} & 0.50 & 0.58 & 0.72 \\
+    Batak van der Tuuk $\dagger\ddagger$ & 194 & 1.31 & \textbf{1.21} & 1.76 & 1.55 \\
+    Batak multi-dialect $\dagger$ & 38 & 1.32 & 0.60 & 0.48 & \textbf{0.36} \\
+    Batak dictionary, 1861 $\dagger$ & 13 & 0.00 & 0.00 & 0.00 & 0.00 \\
+    Balinese \emph{Nagarakertagama} $\dagger$ & 90 & 3.61 & 3.44 & \textbf{3.25} & 3.72 \\
+    Sundanese 27 fonts & 27 & 11.48 & \textbf{11.30} & 11.48 & 13.33 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Most differences are small. In a paired bootstrap over lines against \texttt{v0.2.6}, only these had a 95\% interval
+that excludes zero:
+
+\begin{itemize}
+  \item \textbf{Tiny:} better on \texttt{ziii08} ($-2.16$ points, $-2.56$ to $-1.79$); worse on NusaAksara Lontara
+  ($+0.73$, $+0.15$ to $+1.30$) and van der Tuuk ($+0.55$, $+0.29$ to $+0.82$).
+  \item \textbf{Small:} better on \texttt{ziii08} ($-0.40$, $-0.78$ to $-0.03$); worse on the Bugis Bible ($+0.22$,
+  $+0.04$ to $+0.43$) and van der Tuuk ($+0.33$, $+0.14$ to $+0.55$).
+\end{itemize}
+
+With 32 comparisons, one or two such results could appear by chance. On these numbers alone, doubling the parameters
+was not justified.
+
+\section{Why Did the New Models Not Win?}
+\label{sec:analysis}
+
+Two AI reviewers, Gemini~4 Neon and Claude Opus~5.6, received the same brief and read-only copies of the code, data,
+and checkpoints. They could not see each other's work. The claims below that carry numbers were then recomputed from
+the prediction files or rerun separately, except where noted.
+
+\subsection{Ornamental frames in one Javanese book}
+
+One of the four \texttt{ziii08} books prints a decorative column at both ends of every line. The models read it as
+letters, and no model gets a single one of its 140 lines fully right. Table~\ref{tab:frames} separates it from the
+others.
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Javanese \texttt{ziii08} CER (\%) by book.}
+  \label{tab:frames}
+  \begin{tabular}{lrrrr}
+    \toprule
+    Book & Lines & \texttt{v0.2.6} & Tiny & Small \\
+    \midrule
+    \texttt{1eeb0280} & 134 & 1.08 & 0.95 & \textbf{0.72} \\
+    \texttt{2e0b6f70} (small, dense type) & 141 & 4.13 & 1.76 & \textbf{1.26} \\
+    \texttt{a416c508} & 143 & \textbf{0.51} & 0.54 & 0.63 \\
+    Three books together & 418 & 2.22 & 1.19 & \textbf{0.93} \\
+    \midrule
+    \texttt{d692b5eb} (ornamental frame) & 140 & 17.47 & \textbf{12.31} & 19.40 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Tiny's large lead over Small was therefore an artefact: it invents fewer letters in the frame. On ordinary text, both
+new models improve on \texttt{v0.2.6}, mostly on the book with small, dense type, where a sharper image should help.
+Pooled over every benchmark except the framed book, CER is 2.70\%, 2.57\%, and 2.46\%. That total is dominated by
+Javanese, so it does not describe the other scripts.
+
+\subsection{Wrong width metadata in the van der Tuuk lines}
+
+Three folders stored the width of a 48-pixel image beside 64-pixel files: the van der Tuuk training and pilot lines,
+and the additional NusaAksara Lontara training lines. The 48-pixel models therefore saw these lines compressed to
+75\% of their true width; the 64-pixel models saw them correctly. Van der Tuuk's type is widely spaced, and every
+model makes fewer errors when it is compressed (Table~\ref{tab:width}).
+
+\begin{table}[htbp]
+  \centering\small
+  \caption{Van der Tuuk pilot, 194 lines and 4,198 characters: errors and CER at two image widths. The value used in
+  Table~\ref{tab:bench} is in bold, whether or not it is the best.}
+  \label{tab:width}
+  \begin{tabular}{lrr}
+    \toprule
+    Model & Compressed to 75\% & True width \\
+    \midrule
+    \texttt{v0.2.5} (released as \texttt{v0.2}) & \textbf{55 (1.31\%)} & 70 (1.67\%) \\
+    \texttt{v0.2.6} & \textbf{51 (1.21\%)} & 63 (1.50\%) \\
+    \texttt{v0.3} Tiny & 56 (1.33\%) & \textbf{74 (1.76\%)} \\
+    \texttt{v0.3} Small & 55 (1.31\%) & \textbf{65 (1.55\%)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+At true width, Small is level with \texttt{v0.2.6} ($+0.05$ points, $-0.19$ to $+0.29$) and Tiny is at the edge of
+chance ($+0.26$, $0.00$ to $+0.53$). According to one reviewer's breakdown, the extra errors are mostly vowels in
+closed syllables, where the sign is printed after the second consonant but encoded before it. The reviewers also found
+that compression is not a general remedy: it raised Tiny's errors on NusaAksara Batak and Lontara.
+
+\subsection{Lontara: a small loss without a proven cause}
+
+Tiny and Small make 15 and 12 more errors than \texttt{v0.2.6} in 2,057 characters. Many labels do not match the image:
+missing punctuation, a missing word, or two printed lines in one crop. The reviewers disagreed on how many errors are
+genuine misreadings (10, 17, and 17 for \texttt{v0.2.6}, Tiny, and Small in one count; 48, 60, and 59 in the other),
+and neither is a qualified reader of Lontara.
+
+The larger font set has a visible trade-off. On 250 synthetic lines in the five old fonts, CER rose from 0.11\%
+(\texttt{v0.2.6}) to 0.41\% (Tiny) and 0.36\% (Small). On 250 lines drawn from all 38 fonts, it fell from 34.33\% to
+0.96\% and 0.82\%. Whether this explains the loss on real lines is not known.
+
+\subsection{An open disagreement about training length}
+
+\texttt{v0.2.6} descends from several rounds of fine-tuning on real lines, while \texttt{v0.3} had one. One reviewer
+concluded that \texttt{v0.3} is under-trained and needs a higher learning rate. The other rejected this, because all
+models already make almost no errors on samples of their own training lines. No controlled run has settled the
+question.
+
+\subsection{Inconsistent Batak rendering}
+
+Three of the nine Batak fonts used for synthetic lines do not place closed-syllable vowels like the others. Two
+converted legacy fonts attach \emph{u} to the first consonant instead of the second, and one Unicode font moves no
+vowels at all; the last was also used for \texttt{v0.2}. The effect on accuracy has not been measured, and the
+correct form should be confirmed by a reader of Batak.
+
+\section{Corrections to Day 4}
+\label{sec:corrections}
+
+\begin{enumerate}
+  \item \textbf{Van der Tuuk CER.} Day~4 reported 1.33\% for \texttt{v0.2.5}, released as \texttt{v0.2}. That figure
+  used compressed images. At the correct width it is \textbf{1.67\%} (the compressed value is 1.31\% when rerun here).
+  \item \textbf{``Unseen'' pages.} Day~4 called these 194 lines an unseen pilot. No line is shared with training, but
+  \textbf{147 of the 194 come from pages that also supplied training lines} (118 of 155 pages). The result measures
+  new lines on familiar pages, not a new book. It applies to \texttt{v0.2.5} and later; \texttt{v0.2.4} was not
+  trained on this source. The 40 pages reserved on Day~4 remain unused and should replace this pilot.
+\end{enumerate}
+
+The same page check found no overlap in the other nine book benchmarks that have their own training source.
+
+\section{Work in Progress}
+
+\begin{itemize}
+  \item \textbf{Base.} Stage 1 is in epoch 9 of 10. Training has moved between an A100, an RTX~3060, and an L4 as
+  machines became available. To fit smaller GPUs, each batch is split and its gradients accumulated, so the number of
+  steps and the learning-rate schedule stay the same. With random layers disabled, split and whole batches gave
+  gradients that differ by about one part in a million.
+  \item \textbf{Width augmentation.} Small is being fine-tuned for three more epochs in two versions that differ only
+  in random horizontal scaling (0.65 to 1.15, applied to half of the images). The last epoch of each is compared. The
+  rule was fixed in advance: Base will use the augmentation only if van der Tuuk improves and no other benchmark
+  clearly worsens.
+\end{itemize}
+
+\section{Limitations}
+
+\begin{itemize}
+  \item \textbf{Single runs.} Each model was trained once. The bootstrap covers the choice of lines, not variation
+  between training runs.
+  \item \textbf{Reused validation data.} NusaAksara validation lines have guided checkpoints since Day~3, which favours
+  the older lineage of \texttt{v0.2.6}.
+  \item \textbf{AI labels.} Six of the 16 benchmarks are scored against AI transcriptions. They measure agreement with
+  a stronger reader, not human-verified accuracy.
+  \item \textbf{Small sets.} Several benchmarks have fewer than 100 lines; the smallest has 13.
+  \item \textbf{No expert review.} Judgements about labels and glyph shapes come from AI-assisted inspection.
+  \item \textbf{No \texttt{v0.3} release yet.} The new models have not been exported to ONNX, so their CPU speed and
+  final file size are unmeasured. The terms of every added font also need review first.
+\end{itemize}
+
+\section{Next Steps}
+
+\begin{enumerate}
+  \item Finish the width test and Base, then compare all three sizes on the same benchmarks.
+  \item Correct the width metadata, report the framed Javanese book separately, and build a new van der Tuuk pilot from
+  the reserved pages.
+  \item Ask readers of Lontara and Batak to check the disputed labels and the Batak vowel placement.
+  \item Export the chosen models to ONNX and measure CPU speed and size.
+  \item Compare them with other public models on the same lines.
+\end{enumerate}
+
+\section*{Data and Reproducibility}
+
+This repository holds the report source and the aggregate numbers behind the tables and figure
+(\texttt{day-05/data/}). Scans, transcriptions, and fonts are not redistributed. \texttt{v0.2.6} and \texttt{v0.3}
+weights are not yet public; \texttt{v0.1} and \texttt{v0.2} remain on Hugging Face~\citep{fiveaksarahf2026}.
+
+\section*{Use of AI Assistance}
+
+This work was AI-assisted under the author's direction. Gemini~4 Carbon (Google) and Claude Opus~5.5 (Anthropic)
+surveyed candidate sources. Claude Opus~5.6 (Anthropic) and GPT-6.2 Sol (OpenAI) produced and checked the silver
+labels. Gemini~4 Neon (Google) and Claude Opus~5.6 carried out the independent reviews in
+Section~\ref{sec:analysis}. Claude Opus~5.6 also assisted with training scripts, analysis, and drafting this note.
+Human review by readers of the five scripts is still needed.
+
+\small\raggedright
+\setlength{\bibsep}{1pt}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
