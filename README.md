@@ -15,7 +15,7 @@ Sundanese, Javanese, Balinese, Lontara, and Batak.
 > compressed by a metadata error. At the correct width it is **1.67%**. Its lines also came mostly from pages that
 > supplied training lines, so it is not an unseen-page result. See Section 6 of the [Day 5 report](day-05/report.pdf).
 
-Public ONNX model weights (`v0.1` and `v0.2`, `CC BY-NC-SA 4.0`): [huggingface.co/Dityath/5aksara](https://huggingface.co/Dityath/5aksara).
+Public ONNX model weights (`v0.1`, `v0.2`, and `v0.2.6`, `CC BY-NC-SA 4.0`): [huggingface.co/Dityath/5aksara](https://huggingface.co/Dityath/5aksara).
 
 These are working notes, not peer-reviewed papers. Please read the limitations section of each report
 before citing a number.
