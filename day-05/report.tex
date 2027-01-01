@@ -27,8 +27,8 @@
 \begin{abstract}
 \noindent
 Day~5 covers two rounds of work. First, 4,902 training lines and 1,365 evaluation lines from new printed sources
-produced \texttt{5aksara-v0.2.6}, which lowered mean validation CER from 2.96\% to 2.82\% and improved most of the
-book benchmarks. Second, a new family, \texttt{5aksara-v0.3}, raises the input height from 48 to 64 pixels and comes
+produced \texttt{5aksara-v0.2.6}, which is clearly better on four book benchmarks. Its lower mean validation CER (2.82\%
+against 2.96\%) did not hold when lines were read one at a time. Second, a new family, \texttt{5aksara-v0.3}, raises the input height from 48 to 64 pixels and comes
 in three sizes. \textbf{The two finished models do not clearly beat \texttt{v0.2.6}:} against it on 16 benchmarks,
 Tiny (5.19M parameters) wins 6, loses 8, and ties 2; Small (11.35M) wins 7, loses 8, and ties 1. A follow-up
 analysis found that part of this result came from the evaluation itself. One Javanese book has ornamental frames that
@@ -96,7 +96,16 @@ for 4 epochs at a peak learning rate of $5\times10^{-5}$ (19 minutes on an A100)
 Mean validation CER fell from 2.96\% to 2.82\% (Table~\ref{tab:bench}). The larger gains were on books: Javanese
 \texttt{ziii08}~\citep{ziii08aksaraocr} from 7.58\% to 6.42\%, Cacarakan from 4.44\% to 3.61\%, Javanese Wikisource
 from 3.46\% to 3.04\%, and the small multi-dialect Batak set from 1.32\% to 0.60\%. Javanese and Balinese validation
-CER rose by 0.05 and 0.03 points. No paired intervals were computed for this comparison.
+CER rose by 0.05 and 0.03 points.
+
+\textbf{The book gains hold up; the NusaAksara gain does not.} Table~\ref{tab:bench} was scored in padded batches on a
+GPU. Rerun through the exported ONNX files one line at a time, as the model is actually used, the NusaAksara mean is
+2.91\% for \texttt{v0.2.5} and 2.99\% for \texttt{v0.2.6}, a difference within chance ($+0.08$ points, 95\% interval
+$-0.11$ to $+0.28$). Batak alone moves from 3.24\% to 4.02\%: six characters in a set of 771, changed only by blank
+padding to the right of the line. In the same rerun, four book benchmarks improve with intervals that exclude zero:
+\texttt{ziii08} ($-1.10$), Cacarakan ($-0.87$), multi-dialect Batak ($-0.72$), and Javanese Wikisource ($-0.42$).
+No benchmark becomes clearly worse. Small differences between means in Table~\ref{tab:bench} should be read with this in
+mind.
 
 \section{The \texttt{v0.3} Family}
 

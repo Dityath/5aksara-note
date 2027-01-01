@@ -9,7 +9,7 @@ Sundanese, Javanese, Balinese, Lontara, and Batak.
 | 2 | 29 Dec 2026 | Five-script data and start of joint training | 1,000,000 synthetic lines; joint training in progress, no accuracy yet | [PDF](day-02/report.pdf) · [LaTeX](day-02/report.tex) |
 | 3 | 30 Dec 2026 | Joint training, fine-tuning, and first test results | 4.80% mean normalised CER (5.67% raw) on 1,666 real lines; Batak still above the 10% target | [PDF](day-03/report.pdf) · [LaTeX](day-03/report.tex) |
 | 4 | 30 Dec 2026 | Historical print corpora, silver labels, constrained CTC, and ONNX release | `5aksara-v0.1` & `v0.2` published as ONNX (7.8–20.9 MB, ~90 ms/line CPU); unseen Makassar/Bugis pilot 0.29%/0.47%, Batak van der Tuuk 1.33%, Lontara val 4.86% | [PDF](day-04/report.pdf) · [LaTeX](day-04/report.tex) |
-| 5 | 1 Jan 2027 | New print sources, a 64-pixel model family, and corrections to Day 4 | `v0.2.6`: 2.82% mean validation CER; `v0.3` Tiny (3.14%) and Small (2.82%) do not clearly beat it; Base still training | [PDF](day-05/report.pdf) · [LaTeX](day-05/report.tex) |
+| 5 | 1 Jan 2027 | New print sources, a 64-pixel model family, and corrections to Day 4 | `v0.2.6` is clearly better than `v0.2` on four printed-book benchmarks, but not on NusaAksara; `v0.3` Tiny and Small do not clearly beat it; Base still training | [PDF](day-05/report.pdf) · [LaTeX](day-05/report.tex) |
 
 > **Correction to Day 4 (1 Jan 2027).** The Batak van der Tuuk result for `v0.2` (1.33%) was measured on images
 > compressed by a metadata error. At the correct width it is **1.67%**. Its lines also came mostly from pages that
